@@ -1,5 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test"
-import { mkdtemp, mkdir, cp, writeFile, rm } from "fs/promises"
+import { mkdtemp, mkdir, cp, writeFile, rm, symlink } from "fs/promises"
 import os from "os"
 import path from "path"
 import plugin from "../.opencode/plugins/compound-engineering.js"
@@ -43,6 +43,7 @@ function host(seedSkills: any[] = []) {
   const tool = domain("tool", [native], "name")
   const ctx = {
     mkchad: {
+      projectText: async (_callback: Function) => ({ dispose: async () => { disposed.push("projectText") } }),
       environment: async () => ({}), delivery: async () => ({}),
       observeSubagent: async () => ({}), reconcileSubagent: async () => ({}),
       retireSubagent: async () => ({}),
@@ -96,7 +97,7 @@ describe("native OpenCode v2 CE registration boundary", () => {
       await expect(t.execute({}, {})).rejects.toMatchObject({ code: "CE_V2_ROUTING_NOT_READY" })
     }
     await cleanup()
-    expect(h.disposed).toEqual(["command", "skill", "tool"])
+    expect(h.disposed).toEqual(["command", "skill", "projectText", "tool"])
   })
 
   test("native inventory honors bundled frontmatter and keeps descriptions/body paths", async () => {
@@ -183,7 +184,7 @@ describe("native OpenCode v2 CE registration boundary", () => {
       h.ctx.command.transform = (callback: Function) => transform((editor: any) => callback({ ...editor, has }))
       await expect(plugin.setup(h.ctx)).rejects.toThrow(/CE_V2_UNSUPPORTED_HOST.*editor.has/)
       expect([...h.skills, ...h.commands, ...h.tools]).toEqual([])
-      expect(h.disposed).toEqual(["skill", "tool"])
+      expect(h.disposed).toEqual(["skill", "projectText", "tool"])
     }
   })
 
@@ -196,7 +197,7 @@ describe("native OpenCode v2 CE registration boundary", () => {
       expect(error).toBeInstanceOf(Error)
       expect(error.message).toContain(fixture.skillsDir)
       expect(error.cause).toMatchObject({ code: "ENOENT", path: fixture.skillsDir })
-      expect(h.disposed).toEqual(["tool"])
+      expect(h.disposed).toEqual(["projectText", "tool"])
       expect([...h.skills, ...h.commands, ...h.tools]).toEqual([])
     } finally { await rm(fixture.root, { recursive: true, force: true }) }
   })
@@ -220,7 +221,7 @@ describe("native OpenCode v2 CE registration boundary", () => {
           expect(error).toBeInstanceOf(Error)
           expect(error.message).toContain(file)
           expect(error.cause).toBe(cause)
-          expect(h.disposed).toEqual(["tool"])
+          expect(h.disposed).toEqual(["projectText", "tool"])
           expect([...h.skills, ...h.commands, ...h.tools]).toEqual([])
         } finally { spy.mockRestore() }
       }
@@ -252,6 +253,18 @@ describe("native OpenCode v2 CE registration boundary", () => {
       delete (h.ctx.mkchad as any)[name]
       await expect(plugin.setup(h.ctx)).rejects.toThrow(`ctx.mkchad.${name}`)
       expect([...h.skills, ...h.commands, ...h.tools]).toEqual([])
+    }
+  })
+
+  test("old hosts accepting unknown session hook names cannot partially register CE", async () => {
+    for (const value of [undefined, false]) {
+      const h = host()
+      ;(h.ctx.mkchad as any).projectText = value
+      let hooks = 0
+      ;(h.ctx as any).session = { hook: async () => { hooks++; return { dispose() {} } } }
+      await expect(plugin.setup(h.ctx)).rejects.toThrow("ctx.mkchad.projectText")
+      expect([...h.skills, ...h.commands, ...h.tools, ...h.captured, ...h.disposed]).toEqual([])
+      expect(hooks).toBe(0)
     }
   })
 
@@ -295,7 +308,7 @@ describe("native OpenCode v2 CE registration boundary", () => {
     const h = host()
     h.ctx.command.transform = async () => { throw new Error("registration failure") }
     await expect(plugin.setup(h.ctx)).rejects.toThrow("registration failure")
-    expect(h.disposed).toEqual(["skill", "tool"])
+    expect(h.disposed).toEqual(["skill", "projectText", "tool"])
   })
 
   test("simultaneous registration and rollback failures retain both causes and all disposal attempts", async () => {
@@ -316,7 +329,7 @@ describe("native OpenCode v2 CE registration boundary", () => {
     expect(error.errors[1]).toBeInstanceOf(AggregateError)
     expect(error.errors[1].errors).toEqual([disposalError])
     expect(error.errors[1].errors[0]).toBe(disposalError)
-    expect(h.disposed).toEqual(["skill", "tool"])
+    expect(h.disposed).toEqual(["skill", "projectText", "tool"])
     expect([...h.skills, ...h.commands, ...h.tools]).toEqual([])
   })
 
@@ -325,9 +338,9 @@ describe("native OpenCode v2 CE registration boundary", () => {
     h.ctx.command.transform = async () => ({ dispose: async () => { h.disposed.push("command"); throw new Error("dispose failed") } })
     const cleanup = await plugin.setup(h.ctx)
     await expect(cleanup()).rejects.toThrow("CE v2 registration cleanup failed")
-    expect(h.disposed).toEqual(["command", "skill", "tool"])
+    expect(h.disposed).toEqual(["command", "skill", "projectText", "tool"])
     await cleanup()
-    expect(h.disposed).toHaveLength(3)
+    expect(h.disposed).toHaveLength(4)
   })
 
   test("v2 imports and setup work with only branch dependencies at a private package root", async () => {
@@ -353,8 +366,9 @@ describe("native OpenCode v2 CE registration boundary", () => {
   test("v1 server/factory load without the v2 implementation", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "ce-v1-import-"))
     try {
-      await cp(path.resolve(import.meta.dir, "../.opencode"), path.join(root, ".opencode"), { recursive: true })
-      await cp(path.resolve(import.meta.dir, "../node_modules"), path.join(root, "node_modules"), { recursive: true })
+      await mkdir(path.join(root, ".opencode"))
+      await cp(path.resolve(import.meta.dir, "../.opencode/plugins"), path.join(root, ".opencode/plugins"), { recursive: true })
+      await symlink(path.resolve(import.meta.dir, "../node_modules"), path.join(root, "node_modules"), "dir")
       await cp(path.resolve(import.meta.dir, "../skills"), path.join(root, "skills"), { recursive: true })
       await writeFile(path.join(root, "package.json"), JSON.stringify({ type: "module" }))
       await writeFile(path.join(root, ".opencode/plugins/ce-routing-adapter-v2.js"), 'throw Error("v2 eagerly imported")\n')

@@ -64,19 +64,28 @@ export function createCompoundEngineeringPlugin(options = {}) {
 }
 
 /**
- * Register native v2 skills, commands and staged routing tools on a U8 host with
- * synchronous CommandEditor.has. Preserve existing skill IDs and command names
+ * Register native v2 skills, commands and staged routing tools on a MkChad host
+ * with dedicated mkchad.projectText and synchronous CommandEditor.has. Preserve existing skill IDs and command names
  * at each transform replay; later user-config command definitions retain priority.
  * @param {object} ctx Native Promise plugin domains (not a legacy SDK client),
- * including a command transform editor with synchronous has(name): boolean.
+ * including projectText(callback): Promise<Registration> and a command transform
+ * editor with synchronous has(name): boolean. The projector callback receives
+ * native source-correlated user text and {signal: AbortSignal}.
  * @returns {Promise<Function>} Cleanup disposing registrations in reverse order.
  * @throws {Error} Unsupported domains/native leaf refuse before additions; missing
  * editor.has refuses transform admission. Setup failure rolls back prior
  * registrations, including inventory I/O errors carrying path and cause
  * (only per-entry ENOENT/ENOTDIR is skipped). Registration and cleanup failures
  * retain both causes in AggregateError. Commands require invocation.submission.prompt
- * and forward attachments/delivery once. Routing tools refuse until U10-U12
- * implement policy.
+ * and forward attachments/delivery once. Preparation freezes delivered-authority
+ * handles; bounded control-only IPC excludes ordinary input/attachments. Exact-ID
+ * pre-flattening primary/title/generate/compaction projections consume captured
+ * input spans only when complete sources and current edits correlate. Native abort,
+ * unload or changed epoch/direct generation rejects held work before draft edits.
+ * Durable originals/attachments remain intact; old anonymous checkpoints and lost
+ * restart authority are not repaired. Commands support one exact original argument
+ * occurrence and unambiguous surrounding templates, not arbitrary transformations.
+ * ce_task still refuses before execution pending U11-U12.
  */
 async function setup(ctx) {
   const { registerOpenCodeV2Routing } = await import("./ce-routing-adapter-v2.js")
