@@ -1,27 +1,9 @@
+/** Dual native CE registration with fail-closed v2 inventory/replay admission. Legacy SDK/tool imports are deferred to server(). */
 import path from "path"
 import fs from "fs"
-import { randomUUID } from "crypto"
 import { fileURLToPath } from "url"
-import { tool } from "@opencode-ai/plugin"
-import { createOpencodeClient } from "@opencode-ai/sdk/v2"
-import {
-  createOpenCodeIntentStore,
-  createOpenCodeResolver,
-  createOpenCodeRoutingAdapter,
-  createOpenCodeSdkHost,
-} from "./ce-routing-adapter.js"
 
-const pluginDir = path.dirname(fileURLToPath(import.meta.url))
-const skillsDir = path.resolve(pluginDir, "../../skills")
-
-function loadRoutingCatalog() {
-  try {
-    const catalog = JSON.parse(fs.readFileSync(path.join(skillsDir, "ce-work", "references", "dispatch-roles.json"), "utf8"))
-    return { roles: Object.keys(catalog.roles ?? {}), classes: catalog.classes ?? [] }
-  } catch {
-    return { roles: [], classes: [] }
-  }
-}
+const skillsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../skills")
 
 function unquote(value) {
   if (value.length < 2) return value
@@ -31,233 +13,126 @@ function unquote(value) {
   return quote === '"' ? inner.replace(/\\(["\\])/g, "$1") : inner.replace(/''/g, "'")
 }
 
-// Scoped to the leading `---` block so a `name:`/`description:` line inside a
-// fenced YAML example in the skill body cannot register a bogus command.
-function parseFrontmatter(content) {
-  const block = content.match(/^---\r?\n([\s\S]*?)\r?\n---/)
-  if (!block) return null
-  const fields = {}
-  for (const line of block[1].split(/\r?\n/)) {
-    const pair = line.match(/^([A-Za-z][\w-]*):\s*(.*)$/)
-    if (pair) fields[pair[1]] = unquote(pair[2].trim())
-  }
-  return fields
-}
-
 function loadSkills() {
-  const commands = {}
+  const skills = []
   let entries
   try {
     entries = fs.readdirSync(skillsDir)
-  } catch {
-    return commands
+  } catch (cause) {
+    throw new Error(`CE v2 failed to read bundled skills directory: ${skillsDir}`, { cause })
   }
   for (const entry of entries) {
+    const file = path.join(skillsDir, entry, "SKILL.md")
     let content
     try {
-      content = fs.readFileSync(path.join(skillsDir, entry, "SKILL.md"), "utf8")
-    } catch {
-      continue
+      content = fs.readFileSync(file, "utf8")
+    } catch (cause) {
+      if (cause.code === "ENOENT" || cause.code === "ENOTDIR") continue
+      throw new Error(`CE v2 failed to read bundled skill: ${file}`, { cause })
     }
-    const fields = parseFrontmatter(content)
-    if (!fields || !fields.name) continue
-    if (fields["user-invocable"] === "false") continue
-    const command = {
-      template: `Load and execute the \`${fields.name}\` skill.\n\n$ARGUMENTS`,
+    const block = content.match(/^---\r?\n([\s\S]*?)\r?\n---/)
+    if (!block) continue
+    const fields = {}
+    for (const line of block[1].split(/\r?\n/)) {
+      const pair = line.match(/^([A-Za-z][\w-]*):\s*(.*)$/)
+      if (pair) fields[pair[1]] = unquote(pair[2].trim())
     }
-    if (fields.description) command.description = fields.description
-    commands[fields.name] = command
-  }
-  return commands
-}
-
-const skillCommands = loadSkills()
-
-async function compoundEngineeringPlugin(input = {}, createClient) {
-  const hooks = {
-    config: async (config) => {
-      config.skills = config.skills || {}
-      config.skills.paths = config.skills.paths || []
-      if (!config.skills.paths.includes(skillsDir)) {
-        config.skills.paths.push(skillsDir)
-      }
-      config.command = config.command || {}
-      for (const [name, cmd] of Object.entries(skillCommands)) {
-        if (!(name in config.command)) {
-          config.command[name] = cmd
-        }
-      }
-    },
-  }
-  if (!input.serverUrl) return hooks
-
-  const client = createClient({ baseUrl: input.serverUrl.href, directory: input.directory })
-  const intents = createOpenCodeIntentStore(loadRoutingCatalog())
-  const host = createOpenCodeSdkHost(client)
-  const adapter = createOpenCodeRoutingAdapter({
-    host,
-    intents,
-    resolver: createOpenCodeResolver({}),
-  })
-
-  hooks["chat.message"] = async ({ sessionID, messageID }, output) => {
-    const part = output.parts.find((candidate) => candidate.type === "text")
-    if (!part || typeof part.text !== "string") return
-    const session = await host.getSession({ sessionID, directory: input.directory })
-    const captured = intents.capture({
-      sessionID,
-      messageID: messageID ?? output.message.id,
-      text: part.text,
-      direct: !session.parentID,
-      synthetic: part.synthetic === true,
-      parentID: session.parentID,
-      origin: "message",
+    if (!fields.name) continue
+    skills.push({
+      id: entry, name: fields.name,
+      ...(fields.description ? { description: fields.description } : {}),
+      path: file,
+      content: content.slice(block[0].length).replace(/^\r?\n/, ""),
+      autoinvoke: fields["disable-model-invocation"] !== "true",
+      commandable: fields["user-invocable"] !== "false" && fields.slash !== "false",
     })
-    part.text = captured.text
   }
-  hooks["command.execute.before"] = async ({ command, sessionID, arguments: rawArguments }, output) => {
-    const session = await host.getSession({ sessionID, directory: input.directory })
-    const captured = intents.capture({
-      sessionID,
-      messageID: `command:${command}`,
-      text: rawArguments,
-      direct: !session.parentID,
-      synthetic: false,
-      parentID: session.parentID,
-      origin: "command",
-    })
-    if (captured.text === rawArguments) return
-    for (const part of output.parts) {
-      if (part.type === "text" && typeof part.text === "string") {
-        part.text = part.text.replace(rawArguments, captured.text)
-      }
-    }
-    const commandText = output.parts.find((part) => part.type === "text" && typeof part.text === "string")
-    if (commandText) intents.armCommand(sessionID, commandText.text)
-  }
-  hooks["shell.env"] = async ({ sessionID }, output) => {
-    if (!sessionID) return
-    const env = adapter.shellEnv(sessionID)
-    if (env) Object.assign(output.env, env)
-  }
-  hooks.event = async ({ event }) => {
-    const sessionID = event.properties?.info?.id ?? event.properties?.sessionID
-    if (typeof sessionID !== "string") return
-    if (event.type === "session.deleted") {
-      adapter.noteSessionDeleted(sessionID)
-      await adapter.releaseDeletedSession(sessionID)
-    }
-    if (event.type === "session.idle") await adapter.releaseCompletedSession(sessionID)
-  }
-  hooks.tool = {
-    ce_task_prepare: tool({
-      description: "Freeze one already-selected homogeneous role group for a Compound Engineering OpenCode dispatch and return an opaque host handle.",
-      args: {
-        role: tool.schema.string().describe("Fully qualified stable CE dispatch role shared by the group; never a dispatch-site label or bare worker name"),
-        instances: tool.schema.array(tool.schema.string()).min(1).describe("Stable selected worker instance IDs"),
-      },
-      async execute(args, context) {
-        const prepared = await adapter.prepare({
-          sessionID: context.sessionID,
-          directory: context.directory,
-          role: args.role,
-          instances: args.instances,
-          signal: context.abort,
-        })
-        return {
-          title: `CE prepared wave: ${args.role}`,
-          output: JSON.stringify({
-            kind: prepared.kind,
-            routing_handle: prepared.handle,
-            instances: prepared.instances,
-            ...(prepared.comparison ? { external_comparison: prepared.comparison } : {}),
-          }),
-          metadata: {
-            kind: prepared.kind,
-            routing_handle: prepared.handle,
-            instances: prepared.instances,
-            ...(prepared.comparison ? { external_comparison: prepared.comparison } : {}),
-          },
-        }
-      },
-    }),
-    ce_task: tool({
-      description: "Run one already-selected Compound Engineering generic subagent through the OpenCode routing boundary.",
-      args: {
-        role: tool.schema.string().describe("Stable CE dispatch role"),
-        instance: tool.schema.string().optional().describe("Stable selected worker instance ID"),
-        routing_handle: tool.schema.string().optional().describe("Opaque handle returned by ce_task_prepare"),
-        description: tool.schema.string().describe("Existing task description"),
-        prompt: tool.schema.string().describe("Unchanged CE worker prompt"),
-      },
-      async execute(args, context) {
-        const result = await adapter.execute({
-          sessionID: context.sessionID,
-          callID: randomUUID(),
-          instanceID: args.instance,
-          routingHandle: args.routing_handle,
-          requirePreparation: true,
-          directory: context.directory,
-          role: args.role,
-          description: args.description,
-          prompt: args.prompt,
-          signal: context.abort,
-          resolvePromptParts: context.resolvePromptParts,
-          publishMetadata: typeof context.metadata === "function"
-            ? (input) => context.metadata(input)
-            : undefined,
-          authorizeTask: () => context.ask({
-            permission: "task",
-            patterns: ["general"],
-            always: ["*"],
-            metadata: {
-              description: args.description,
-              subagent_type: "general",
-            },
-          }),
-        })
-        if (result.kind === "native") {
-          return {
-            title: "CE native task required",
-            output: "Use the native Task tool with the exact built-in arguments; no routed OpenCode worker was started.",
-            metadata: { kind: result.kind, receipt: result.receipt },
-          }
-        }
-        if (result.kind === "mixed_adapter_blocked") {
-          return {
-            title: "CE mixed-adapter continuation blocked",
-            output: result.message,
-            metadata: { kind: result.kind, code: result.code },
-          }
-        }
-        return {
-          title: `CE routed task: ${args.role}`,
-          output: result.output,
-          metadata: {
-            parentSessionId: context.sessionID,
-            sessionId: result.childSessionID,
-            model: result.model,
-            receipt: result.receipt,
-          },
-        }
-      },
-    }),
-  }
-  return hooks
+  return skills
 }
 
 /**
- * Creates the Compound Engineering OpenCode plugin initializer.
- *
- * @param {object} [options] Plugin dependency overrides.
- * @param {Function} [options.createClient] SDK client factory used for host operations.
- * @returns {Function} An async OpenCode plugin initializer that returns CE tools and lifecycle hooks.
- * @throws {Error} When plugin initialization or a delegated host operation fails.
+ * Create a legacy initializer without loading its dependencies until invocation.
+ * @param {object} [options] Legacy dependency overrides, including createClient.
+ * @returns {Function} Async v1 initializer returning config, tools and lifecycle hooks.
+ * @throws {Error} On invocation if legacy dependencies or host operations fail.
  */
-export function createCompoundEngineeringPlugin({ createClient = createOpencodeClient } = {}) {
-  return (input) => compoundEngineeringPlugin(input, createClient)
+export function createCompoundEngineeringPlugin(options = {}) {
+  return async (input) => {
+    const legacy = await import("./compound-engineering-v1.js")
+    return legacy.createCompoundEngineeringPlugin(options)(input)
+  }
 }
 
-export const CompoundEngineeringPlugin = createCompoundEngineeringPlugin()
+/**
+ * Register native v2 skills, commands and staged routing tools on a U8 host with
+ * synchronous CommandEditor.has. Preserve existing skill IDs and command names
+ * at each transform replay; later user-config command definitions retain priority.
+ * @param {object} ctx Native Promise plugin domains (not a legacy SDK client),
+ * including a command transform editor with synchronous has(name): boolean.
+ * @returns {Promise<Function>} Cleanup disposing registrations in reverse order.
+ * @throws {Error} Unsupported domains/native leaf refuse before additions; missing
+ * editor.has refuses transform admission. Setup failure rolls back prior
+ * registrations, including inventory I/O errors carrying path and cause
+ * (only per-entry ENOENT/ENOTDIR is skipped). Registration and cleanup failures
+ * retain both causes in AggregateError. Commands require invocation.submission.prompt
+ * and forward attachments/delivery once. Routing tools refuse until U10-U12
+ * implement policy.
+ */
+async function setup(ctx) {
+  const { registerOpenCodeV2Routing } = await import("./ce-routing-adapter-v2.js")
+  const registrations = []
+  const cleanup = async () => {
+    const errors = []
+    for (const registration of registrations.splice(0).reverse()) {
+      try { await registration.dispose() } catch (error) { errors.push(error) }
+    }
+    if (errors.length) throw new AggregateError(errors, "CE v2 registration cleanup failed")
+  }
+  try {
+    registrations.push(await registerOpenCodeV2Routing(ctx))
+    const skills = loadSkills()
+    registrations.push(await ctx.skill.transform((editor) => {
+      for (const { commandable, ...skill } of skills) {
+        if (!editor.get(skill.id)) editor.add(skill)
+      }
+    }))
+    registrations.push(await ctx.command.transform((editor) => {
+      if (typeof editor.has !== "function") {
+        throw new Error("CE_V2_UNSUPPORTED_HOST: native CE requires command editor.has(name) from the MkChad presence-capable host; no setup inventory fallback")
+      }
+      for (const skill of skills) {
+        if (!skill.commandable || editor.has(skill.name)) continue
+        editor.add({
+          name: skill.name,
+          ...(skill.description ? { description: skill.description } : {}),
+          execute: async (invocation) => {
+            if (typeof invocation.submission?.prompt !== "function") {
+              throw new Error("CE_V2_UNSUPPORTED_HOST: command requires invocation.submission.prompt; no internal prompt fallback")
+            }
+            await invocation.submission.prompt({
+              ...invocation.prompt,
+              sessionID: invocation.sessionID,
+              text: `Load and execute the \`${skill.name}\` skill.\n\n${invocation.prompt.text}`,
+              delivery: invocation.delivery,
+            })
+          },
+        })
+      }
+    }))
+    return cleanup
+  } catch (error) {
+    try { await cleanup() } catch (failure) {
+      throw new AggregateError([error, failure], "CE v2 registration and rollback failed")
+    }
+    throw error
+  }
+}
+
+/** Native dual definition: v1 >=1.18.29 uses server; v2 uses setup. Neither branch loads the other implementation. */
+export const CompoundEngineeringPlugin = {
+  id: "compound-engineering",
+  server: createCompoundEngineeringPlugin(),
+  setup,
+}
 
 export default CompoundEngineeringPlugin

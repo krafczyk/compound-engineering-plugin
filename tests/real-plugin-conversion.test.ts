@@ -314,8 +314,9 @@ for (const pluginName of PLUGIN_NAMES) {
       const entrypoint = path.join(repoRoot, manifest.main as string)
       const loaded = await import(pathToFileURL(entrypoint).href)
 
-      expect(typeof loaded.default).toBe("function")
-      const plugin = await loaded.default()
+      expect(typeof loaded.default.server).toBe("function")
+      expect(typeof loaded.default.setup).toBe("function")
+      const plugin = await loaded.default.server()
       const config: Record<string, any> = {}
       await plugin.config(config)
       expect(config.skills.paths).toContain(path.join(repoRoot, "skills"))

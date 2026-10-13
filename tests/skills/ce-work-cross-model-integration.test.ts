@@ -282,7 +282,7 @@ printf '%s\n' '{"terminal_status":"scope_expansion","summary":"shared contract n
   }, 30_000)
 
   test("timeout contains a double-forked setsid writer before fallback or cleanup", () => {
-    const root = temp("ce-work-timeout-containment-")
+    const root = mkdtempSync(path.join(process.env.CROSS_MODEL_SCRATCH_PARENT || tmpdir(), "ce-work-timeout-containment-"))
     const repo = path.join(root, "repo")
     const peerRoot = path.join(root, "jobs")
     const runs = path.join(peerRoot, "ce-work")
@@ -309,17 +309,20 @@ printf '%s\n' '{"terminal_status":"scope_expansion","summary":"shared contract n
       "--base", base, "--packet", packetFile("timeout packet"),
     ).body
     const marker = path.join(prepared.workspace, "late-timeout-write.txt")
+    const ready = path.join(prepared.workspace, "timeout-writer-ready.txt")
     const fakeBin = path.join(root, "fake-bin")
     mkdirSync(fakeBin)
     writeFileSync(path.join(fakeBin, "codex"), `#!/bin/sh
 set -eu
-/usr/bin/python3 - '${marker}' <<'PY'
+/usr/bin/python3 - '${marker}' '${ready}' <<'PY'
 import os, signal, sys, time
 if os.fork() == 0:
     os.setsid()
     if os.fork() != 0:
         os._exit(0)
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    with open(sys.argv[2], "w") as stream:
+        stream.write("ready\\n")
     time.sleep(5)
     with open(sys.argv[1], "w") as stream:
         stream.write("escaped\\n")
@@ -329,16 +332,18 @@ PY
 `)
     chmodSync(path.join(fakeBin, "codex"), 0o755)
     const resultPath = path.join(prepared.result_dir, "implementation-result.json")
-    const runnerEnv = {
+    const runnerEnv: NodeJS.ProcessEnv = {
       ...process.env,
       CE_PEER_JOBS_ROOT: peerRoot,
       CE_WORK_RUNS_ROOT: runs,
       PATH: `${fakeBin}:${process.env.PATH}`,
       CE_PEER_POLL_SECS: "0.05",
       CE_PEER_IDLE_SECS: "0",
-      CE_PEER_HARD_SECS: "0.5",
-      CE_PEER_GRACE_SECS: "0.1",
+      CE_PEER_HARD_SECS: "20",
+      // The documented 5s default lets the route supervisor finish its mandatory
+      // 1s TERM / 3s KILL containment before runner escalation kills the publisher.
     }
+    delete runnerEnv.CE_PEER_GRACE_SECS
     const jobId = run(repo, [
       "python3", RUNNER, "start", "--skill", "ce-work", "--run-id", "timeout-run",
       "--label", "U-timeout", "--input-digest", prepared.packet_digest,
@@ -346,18 +351,37 @@ PY
       prepared.authorization_path, prepared.workspace, prepared.packet_path,
       prepared.packet_digest, prepared.result_dir,
     ], runnerEnv)
+    expect(JSON.parse(readFileSync(path.join(runs, "timeout-run", "jobs", jobId, "meta.json"), "utf8")).supervision.grace).toBe(5)
     expect(control(
       runs, "record-job", "--run-id", "timeout-run", "--unit-id", "U-timeout",
       "--attempt-id", "attempt-1", "--job-id", jobId,
     ).word).toBe("AUTHORING")
+    // Reap only after the escaped grandchild ignores TERM; autonomous hard-cap
+    // semantics belong to the runner test, with this cap only a failure safety.
+    const readyDeadline = Date.now() + 10000
+    while (Date.now() < readyDeadline && (!existsSync(ready) || readFileSync(ready, "utf8") !== "ready\n")) {
+      Bun.sleepSync(25)
+    }
+    expect(existsSync(ready)).toBe(true)
+    expect(readFileSync(ready, "utf8")).toBe("ready\n")
+    run(repo, ["python3", RUNNER, "reap", "--skill", "ce-work", jobId], runnerEnv)
     expect(run(repo, [
       "python3", RUNNER, "wait", "--skill", "ce-work", "--max-secs", "15", jobId,
     ], runnerEnv)).toBe("timeout")
+    expect(readFileSync(path.join(runs, "timeout-run", "jobs", jobId, "reason"), "utf8").trim()).toBe("reaped on request before completion")
     expect(control(runs, "sync-job", "--run-id", "timeout-run", "--unit-id", "U-timeout").body.process_state).toBe("timeout")
-    Bun.sleepSync(5500)
     const status = control(runs, "status", "--run-id", "timeout-run", "--unit-id", "U-timeout").body.unit
-    const evidence = JSON.parse(readFileSync(status.attempts[0].dispatch_authorization_receipt.supervisor_evidence.route.path, "utf8"))
-    expect(existsSync(marker), JSON.stringify(evidence)).toBe(false)
+    const routePath = status.attempts[0].dispatch_authorization_receipt.supervisor_evidence.route.path
+    // The sole publisher appends newline last, after containment; a reservation
+    // or partial write is not a receipt, and malformed completed JSON must fail.
+    const receiptDeadline = Date.now() + 5000
+    let raw = readFileSync(routePath, "utf8")
+    while (Date.now() < receiptDeadline && !raw.endsWith("\n")) {
+      Bun.sleepSync(25)
+      raw = readFileSync(routePath, "utf8")
+    }
+    expect(raw.endsWith("\n")).toBe(true)
+    const evidence = JSON.parse(raw)
     expect(evidence).toMatchObject({
       protocol: "ce-work-subreaper/v2",
       interrupted_signal: 15,
@@ -369,6 +393,8 @@ PY
     expect(evidence.kill_sent.length).toBeGreaterThan(0)
     expect(evidence.supervisor_pgid).toBe(evidence.supervisor_pid)
     expect(evidence.supervisor_sid).toBe(evidence.supervisor_pid)
+    Bun.sleepSync(5500)
+    expect(existsSync(marker), JSON.stringify(evidence)).toBe(false)
     expect(control(
       runs, "claim-fallback", "--run-id", "timeout-run", "--unit-id", "U-timeout",
       "--caller-mode", "headless",
@@ -377,6 +403,7 @@ PY
       runs, "cleanup", "--run-id", "timeout-run", "--unit-id", "U-timeout",
       "--abandon", "--expect-job", jobId,
     ).word).toBe("CLEANED")
+    rmSync(root, { recursive: true, force: true })
   }, 30_000)
 
   test("structured receipts redact secrets before JSON encoding", () => {

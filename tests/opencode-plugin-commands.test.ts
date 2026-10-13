@@ -14,7 +14,7 @@ type OpenCodeConfig = {
 }
 
 async function applyPlugin(config: OpenCodeConfig = {}): Promise<OpenCodeConfig> {
-  const plugin = await CompoundEngineeringPlugin()
+  const plugin = await CompoundEngineeringPlugin.server()
   await plugin.config(config)
   return config
 }
@@ -90,7 +90,7 @@ describe("opencode plugin skill commands", () => {
   })
 
   test("native package registers the OpenCode-owned routed task adapter", async () => {
-    const plugin = await CompoundEngineeringPlugin({
+    const plugin = await CompoundEngineeringPlugin.server({
       serverUrl: new URL("http://127.0.0.1:4096"),
       directory: process.cwd(),
     })

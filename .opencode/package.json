@@ -1,0 +1,8 @@
+{
+  "type": "module",
+  "main": "plugins/compound-engineering.js",
+  "dependencies": {
+    "@opencode-ai/plugin": "1.18.9",
+    "@opencode-ai/sdk": "1.18.9"
+  }
+}
