@@ -153,16 +153,31 @@ not plugin-owned subprocesses. Reload/restart may transfer only cleanup certific
 and reconciliation identities, never routing snapshots/handles or dispatch authority.
 
 Focused retirement/execution/registration/intent tests passed **129 tests**. Actual
-installed cases currently establish private temp/env/cwd inheritance and retirement,
-held background lifetime, cancellation without fallback, unused-handle invalidation
-on location reload, and child deletion after resource closure. **U12 is not accepted:**
-active-location reload returns 204, but a new plugin activation is not observed within
-the bounded freshness check even after parent idle and an exact location read.
-Restart qualification is not yet reached in the complete harness. No causal native
-or consumer fix is claimed. `u12/ce-retirement/installed-attempts.md` preserves failed
-attempts and limits, including i03's incomplete broker-stop response and retained
-fixture state/control; later exact teardown does not erase that failure. Independent
-mechanical gates and the active-reload diagnostic disposition are recorded separately.
+installed cases establish private temp/env/cwd inheritance and retirement, held
+background lifetime, cancellation without fallback, unused-handle invalidation on
+location reload, child deletion after resource closure, and active-reload cleanup
+transfer. The earlier activation-freshness blocker was a **fixture listener
+collision**: native replacement setup can overlap the old activation's disposal,
+so one fixed Unix socket produced EADDRINUSE in the replacement observer. Two
+authorized diagnostics recorded distinct activation/module/location identities;
+per-activation sockets and atomic fixture discovery then confirmed fresh activation
+and cleanup. No CE/native runtime change was needed for that repair.
+
+**U12 is still not accepted.** Fresh installed attempt i06 passed those eight case
+entries with 32 synthetic provider requests and no provider errors, then failed
+the managed stop preceding restart with an incomplete broker-control response.
+The restart case was not completed. Its inherited harness finally block issued a
+second stop and obtained clean teardown; this is retained honestly as an unwanted
+mutation replay, not a passing first stop or causal fix. The future driver now
+guards stop attempts per managed generation, leaving exact captured-handle cleanup
+as the fallback after uncertainty. No further run is claimed for that driver guard.
+
+`u12/ce-retirement/reload-diagnostic-disposition.md`, `installed-attempts.md` and the
+current reload/stop disposition retain all failed attempts and limits. In particular,
+i03 and diagnostic d02 had incomplete stop responses with retained fixture
+state/control despite terminal captured processes; later clean teardown does not
+erase those failures. Broker-stop diagnosis and full restart qualification remain
+open, separately from the resolved observer collision and passing mechanical gates.
 
 The independent current mechanical run passed **3,198 tests, 0 failures**, 19,733
 assertions across 116 files using the established heartbeat-1 / 20-second test
