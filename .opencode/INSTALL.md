@@ -109,9 +109,9 @@ retain their original Cause. A lost native return may be recovered from the exac
 settled owner without another dispatch; interrupted/unloaded callers cannot accept
 a late result. The historical U11 boundary did not allocate scratch or acknowledge
 native retention. The U12 implementation below adds execution-scoped ownership;
-its installed active-reload qualification is still blocked.
+its installed qualification is recorded below.
 
-### U12 private scratch and cleanup-only recovery (qualification pending)
+### U12 private scratch and cleanup-only recovery (qualified native candidate)
 
 The current v2 implementation additionally requires **`mkchad.subagentScratch ===
 true`**, native `storage.get/set/remove/scan` and abortable `event.subscribe` before
@@ -163,27 +163,41 @@ authorized diagnostics recorded distinct activation/module/location identities;
 per-activation sockets and atomic fixture discovery then confirmed fresh activation
 and cleanup. No CE/native runtime change was needed for that repair.
 
-**U12 is still not accepted.** Fresh installed attempt i06 passed those eight case
-entries with 32 synthetic provider requests and no provider errors, then failed
-the managed stop preceding restart with an incomplete broker-control response.
-The restart case was not completed. Its inherited harness finally block issued a
-second stop and obtained clean teardown; this is retained honestly as an unwanted
-mutation replay, not a passing first stop or causal fix. The future driver now
-guards stop attempts per managed generation, leaving exact captured-handle cleanup
-as the fallback after uncertainty. No further run is claimed for that driver guard.
+**U12 is accepted for the recorded native Linux x64 candidate boundary.** Fresh
+installed attempt `i08/proof.json` passed **9 cases with 34 synthetic provider
+requests and no provider errors**, including actual active-reload cleanup transfer,
+child deletion, native stop/restart, old-handle refusal and no automatic provider
+work for idle sessions after restart. Every captured process is terminal;
+state/pending/control are absent and cleanup errors are empty. The driver enforces
+one stop attempt per managed generation; it does not replay an uncertain mutation.
+
+Restart readiness explicitly boots the exact project's services with a scoped
+read before waiting for the observer, then matches its backend PID to authenticated
+info from the newly started service. Global `/api/info` alone does not activate
+location plugins. The omitted scoped boot caused the preserved i07 fixture failure;
+correcting that fixture required no CE/native runtime change.
 
 `u12/ce-retirement/reload-diagnostic-disposition.md`, `installed-attempts.md` and the
 current reload/stop disposition retain all failed attempts and limits. In particular,
 i03 and diagnostic d02 had incomplete stop responses with retained fixture
 state/control despite terminal captured processes; later clean teardown does not
-erase those failures. Broker-stop diagnosis and full restart qualification remain
-open, separately from the resolved observer collision and passing mechanical gates.
+erase those failures. i06's inherited finally block repeated a failed stop; that
+unwanted replay remains recorded. The guarded i08 run completed the full restart
+case without replay. Two separately authorized instrumented broker diagnostics each
+stopped successfully (337 ms and 288 ms, one SIGTERM helper call); the earlier
+incomplete stop response was **not reproduced or causally fixed**. Those private
+instrumented Java copies were not used for i08 or committed as product code.
 
 The independent current mechanical run passed **3,198 tests, 0 failures**, 19,733
 assertions across 116 files using the established heartbeat-1 / 20-second test
 profile. Release validation and both strict manifests passed with pinned Claude
-2.1.175. These gates validate the implementation's mechanical contracts; they do
-not replace the blocked installed active-reload/restart proof or accept U12.
+2.1.175. Runtime/test bytes remain identical to the full-verified source and the
+actual installed package; later changes are qualification documentation only.
+`u12/ce-retirement/coordinator-acceptance.json` and `final-acceptance.md` bind these
+gates and i08 separately from the immutable blocked ledgers. Unknown/unfinished
+restart ownership is covered by deterministic domain fixtures, not an installed
+auto-resume-policy claim. Physical-provider qualification and migration parity
+beyond U12 remain outside this evidence; distribution synchronization is U13.
 
 To pin a release, add a tag. Replace `X.Y.Z` with the release you want — see the [releases page](https://github.com/EveryInc/compound-engineering-plugin/releases) for available tags:
 
