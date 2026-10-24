@@ -5,6 +5,7 @@ import path from "path"
 import plugin from "../.opencode/plugins/compound-engineering.js"
 import { parseFrontmatter } from "../src/utils/frontmatter"
 import fs from "fs"
+import { lifecycle } from "./fixtures/opencode-v2-lifecycle"
 
 function host(seedSkills: any[] = []) {
   const disposed: string[] = []
@@ -42,7 +43,10 @@ function host(seedSkills: any[] = []) {
   const command = domain("command", [priorCommand], "name")
   const tool = domain("tool", [native], "name")
   const ctx = {
+    ...lifecycle(), location: { directory: "/fixture" },
     mkchad: {
+      subagentPermissions: true,
+      subagentScratch: true,
       projectText: async (_callback: Function) => ({ dispose: async () => { disposed.push("projectText") } }),
       environment: async () => ({}), delivery: async () => ({}),
       observeSubagent: async () => ({}), reconcileSubagent: async () => ({}),
@@ -93,8 +97,8 @@ describe("native OpenCode v2 CE registration boundary", () => {
     expect(h.captured).toEqual([h.native.execute])
     expect(h.tools.map((t) => t.name).sort()).toEqual(["ce_task", "ce_task_prepare"])
     for (const t of h.tools) {
-      expect(t.options).toEqual({ codemode: false })
-      await expect(t.execute({}, {})).rejects.toMatchObject({ code: "CE_V2_ROUTING_NOT_READY" })
+      expect(t.options.codemode).toBe(false)
+      await expect(t.execute({}, {})).rejects.toMatchObject({ code: t.name === "ce_task" ? "CE_V2_EXECUTION_CONTEXT" : "CE_V2_NATIVE_CONTEXT" })
     }
     await cleanup()
     expect(h.disposed).toEqual(["command", "skill", "projectText", "tool"])

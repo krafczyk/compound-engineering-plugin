@@ -64,8 +64,9 @@ export function createCompoundEngineeringPlugin(options = {}) {
 }
 
 /**
- * Register native v2 skills, commands and staged routing tools on a MkChad host
- * with dedicated mkchad.projectText and synchronous CommandEditor.has. Preserve existing skill IDs and command names
+ * Register native v2 skills, commands and correlated routing tools on a MkChad host
+ * with dedicated mkchad.projectText, actual subagentPermissions === true and
+ * synchronous CommandEditor.has. Preserve existing skill IDs and command names
  * at each transform replay; later user-config command definitions retain priority.
  * @param {object} ctx Native Promise plugin domains (not a legacy SDK client),
  * including projectText(callback): Promise<Registration> and a command transform
@@ -85,7 +86,13 @@ export function createCompoundEngineeringPlugin(options = {}) {
  * Durable originals/attachments remain intact; old anonymous checkpoints and lost
  * restart authority are not repaired. Commands support one exact original argument
  * occurrence and unambiguous surrounding templates, not arbitrary transformations.
- * ce_task still refuses before execution pending U11-U12.
+ * ce_task uses the captured native leaf and frozen derived child rules; exact
+ * native resource settlement and completed assistant serving facts gate output.
+ * Unknown ownership retains recovery identity and blocks fallback; shared-checkout
+ * dispatched failures cannot claim isolation/discard proof. Configured external
+ * preparation stays on CE Work's durable controller. Native scoped scratch combines
+ * exact resource/environment settlement and private allocation proof for cleanup
+ * and acknowledgment. Cleanup-only records survive activation loss; handles do not.
  */
 async function setup(ctx) {
   const { registerOpenCodeV2Routing } = await import("./ce-routing-adapter-v2.js")

@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url"
 import os from "node:os"
 import path from "node:path"
 import { createOpenCodeV2Preparation, registerOpenCodeV2Routing, resolveOpenCodeV2 } from "../.opencode/plugins/ce-routing-adapter-v2.js"
+import { lifecycle } from "./fixtures/opencode-v2-lifecycle"
 
 const ROLE = "ce-work.implementation-worker"
 const carrier = (binding: unknown = "ce-default") => `[[ce-routing-intent/v1 ${Buffer.from(JSON.stringify({ role: ROLE, binding })).toString("base64url")}]]\nproduct`
@@ -19,13 +20,14 @@ function host() {
   let delivery = { epoch: "epoch", generation: 1, batch: [] as any[], direct: { generation: 1, deliveryGeneration: 1, batch: [] as any[] } }
   const parent = { id: "session", location: { directory: process.cwd() }, permissions: [] as any[], model: { providerID: "fixture", id: "chat" } }
   const ctx = {
+    ...lifecycle(),
     location: { directory: process.cwd() },
     session: { get: async () => structuredClone(parent) },
     agent: { list: async () => ({ data: [{ id: "general", mode: "subagent", permissions: [] }] }) },
     model: { list: async () => ({ data: [{ providerID: "fixture", id: "chat", variants: [] }] }) },
     skill: { transform() {} }, command: { transform() {}, list() {} },
     tool: { transform: async (callback: any) => { callback({ get: () => ({ execute: async () => { throw Error("no execution") } }), add: (t: any) => tools.set(t.name, t) }); return { dispose: async () => {} } } },
-    mkchad: { projectText: async (fn: any) => { projectors.push(fn); return { dispose: async () => { projectors.splice(projectors.indexOf(fn), 1) } } },
+    mkchad: { subagentPermissions: true, subagentScratch: true, projectText: async (fn: any) => { projectors.push(fn); return { dispose: async () => { projectors.splice(projectors.indexOf(fn), 1) } } },
       delivery: async () => structuredClone(delivery), environment() {}, observeSubagent() {}, reconcileSubagent() {}, retireSubagent() {},
       trackSubagent: (_execute: any, binding: any) => async (_input: any, c: any) => binding(c) },
   }
@@ -42,7 +44,7 @@ test("U10 actual registered prepare mints an opaque host-owned handle from deliv
   try {
     const result = await h.tools.get("ce_task_prepare").execute({ role: ROLE, instances: ["U10"] }, context)
     expect(JSON.parse(result.content)).toEqual({ handle: expect.stringMatching(/^cew_/), instances: 1, kind: "native" })
-    await expect(h.tools.get("ce_task").execute({ role: ROLE, instance: "U10", description: "staged", prompt: "no worker" }, context)).rejects.toMatchObject({ code: "CE_V2_ROUTING_NOT_READY" })
+    await expect(h.tools.get("ce_task").execute({ role: ROLE, instance: "U10", routing_handle: "unknown", description: "invalid handle", prompt: "no worker" }, context)).rejects.toMatchObject({ code: "CE_V2_HANDLE_UNKNOWN" })
   } finally { await registration.dispose() }
 })
 
@@ -448,7 +450,10 @@ test("review #3 configured external preparation ignores unrelated role/class and
         else {
           const wave = await p.prepare(prepareInput, context)
           expect(wave.kind).toBe("external")
-          expect((await p.claim(wave.handle, expected)).resolution.binding.source_layer).toBe("global-class")
+          expect(wave.handle).toBeNull()
+          expect(wave.comparison).toMatchObject({ protocol: "ce-opencode-external-handoff/v1",
+            source_revisions: { global: expect.any(String), project: expect.any(String) },
+            bindings: [{ instance: "one", binding_digest: expect.any(String) }, { instance: "two", binding_digest: expect.any(String) }] })
         }
       } finally { p.dispose() }
     }
@@ -661,6 +666,7 @@ test.each(["abort", "timeout", "stdout", "stderr", "stdin", "malformed", "nonzer
   await mkdir(path.join(root, "plugins"))
   await writeFile(path.join(root, "package.json"), '{"type":"module"}')
   await copyFile(path.resolve(import.meta.dir, "../.opencode/plugins/ce-routing-adapter-v2.js"), path.join(root, "plugins/adapter.js"))
+  await copyFile(path.resolve(import.meta.dir, "../.opencode/plugins/ce-retirement-v2.js"), path.join(root, "plugins/ce-retirement-v2.js"))
   const actualWrapper = path.resolve(import.meta.dir, "../.opencode/plugins/ce-routing-host.py")
   await writeFile(path.join(root, "plugins/ce-routing-host.py"), `import json, os, pathlib, runpy, sys, time
 root = pathlib.Path(${JSON.stringify(root)})
