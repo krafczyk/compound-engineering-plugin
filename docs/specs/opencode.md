@@ -1,6 +1,11 @@
-# OpenCode Spec (Config, Agents, Plugins)
+# OpenCode v1 Conversion Spec (Config, Agents, Plugins)
 
 Last verified: 2026-07-31
+
+This page describes the preserved v1 converter/SDK surface. For the separate native
+v2 `setup()` API, required capabilities and qualification scope, see
+[OpenCode v1/v2 integration](../integrations/opencode-v2.md). Generic conversion
+does not provide a native v2 mapping or install CE's native adapter.
 
 ## Primary sources
 
@@ -103,5 +108,5 @@ https://opencode.ai/config.json
   - `~/.config/opencode/plugins/*.ts`
   - `~/.config/opencode/skills/*/SKILL.md`
 - OpenCode's plugin system is useful for JS/TS hooks and custom tools, but current docs do not describe a native marketplace command that consumes CE's `.claude-plugin/marketplace.json` and installs the full skills/agents/commands payload.
-- Keep the custom Bun writer until OpenCode documents a native distribution path for packaged skills and agents.
+- Retain the Bun writer for generic v1 conversion; normal CE installation uses the native package entrypoint described in the integration guide.
 - The converter emits skills and subagent Markdown files for OpenCode but does not claim the native package's `ce_task` capability. It should not emit deprecated `tools` config; permission config is enough for non-default permission modes.

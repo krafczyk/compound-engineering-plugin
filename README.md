@@ -378,7 +378,7 @@ Qwen Code installs Claude Code-compatible plugins directly from GitHub and conve
 
 ### OpenCode
 
-Add Compound Engineering to the `plugin` array in your global or project `opencode.json`:
+For preserved OpenCode v1, add Compound Engineering to the `plugin` array in your global or project `opencode.json`:
 
 ```json
 {
@@ -386,7 +386,7 @@ Add Compound Engineering to the `plugin` array in your global or project `openco
 }
 ```
 
-Restart OpenCode after changing the config. The OpenCode plugin registers the Compound Engineering skills directory and its host-owned routed-task adapter directly; no Bun installer or generated skill copy is required. Converted OpenCode skill trees do not carry that adapter. See [`.opencode/INSTALL.md`](.opencode/INSTALL.md) for pinning and capability details.
+Restart OpenCode after changing the config. The native package registers CE skills, commands and its host-owned routing adapter. The qualified MkChad OpenCode v2 candidate instead uses `plugins` and the selected local package's `setup()` entrypoint, with required native capabilities; package/SDK versions alone do not establish support. Generic converted trees remain v1-shaped and contain no native adapter. See [OpenCode v1/v2 integration](docs/integrations/opencode-v2.md) for the surface matrix, candidate configuration, refusal rules and evidence, and [`.opencode/INSTALL.md`](.opencode/INSTALL.md) for pinning details.
 
 ### Pi
 
@@ -559,13 +559,15 @@ Local installs are linked to the checkout rather than copied, so skill edits app
 
 **OpenCode**
 
+Preserved v1:
+
 ```json
 {
   "plugin": ["/path/to/compound-engineering-plugin"]
 }
 ```
 
-Restart OpenCode after changing `opencode.json`.
+Restart OpenCode after changing `opencode.json`. For the qualified native v2 candidate, use `plugins` instead of `plugin` and follow the [capability/qualification boundary](docs/integrations/opencode-v2.md).
 
 **Pi**
 
@@ -596,7 +598,7 @@ Release versions are owned by release automation. Routine feature PRs should not
 
 ### Component Identity
 
-`component.json` declares Compound Engineering's schema-1 owner metadata. It records a `tested-with` baseline for the OpenCode SDK version pinned by the routing protocol; this is a tested baseline, not a broader support promise, and version suffixes are compared literally.
+`component.json` declares Compound Engineering's schema-1 owner metadata. Separate `tested-with` relationships record the preserved OpenCode SDK pin and native v2 host baseline. Neither is a capability attestation or broader support promise; version suffixes are compared literally. The [integration guide](docs/integrations/opencode-v2.md#distribution-metadata) describes their independent scope and generated protocol metadata.
 
 `compound-engineering-plugin-v1` is a SHA-256 digest over framed, ASCII-relative runtime inputs: the skills tree (including copied routing assets), platform manifests, package metadata, and native OpenCode/Pi entrypoints. It rejects symlinks, special files, changes during reading, and configured file, byte, and time limits. Dependencies, VCS data, generated state, and authoring-only documentation are excluded, so matching release versions can still be compared by trustworthy content identity.
 

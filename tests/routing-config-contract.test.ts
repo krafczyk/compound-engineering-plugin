@@ -93,7 +93,7 @@ describe("routing configuration contract", () => {
     expect(protocol.native_host_wrapper).toEqual({
       entrypoint: ".opencode/plugins/ce-routing-host.py",
       operation: "opencode_host",
-      actions: ["resolve_batch", "finalize_attempt"],
+      actions: ["resolve_batch", "finalize_attempt", "v2_delivery_intent"],
       public_cli_exposed: false,
       snapshot_publicly_reusable: false,
     })

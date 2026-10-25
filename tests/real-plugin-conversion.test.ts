@@ -294,9 +294,20 @@ for (const pluginName of PLUGIN_NAMES) {
 
       await Promise.all(IMPLEMENTED_TARGETS.map((target) => runConvert(pluginName, target, outputRoot, fakeHome)))
 
+      const openCodeRoot = getConversion(pluginName, "opencode").root
+      const userPlugin = path.join(openCodeRoot, ".opencode/plugins/user-native.js")
+      await fs.mkdir(path.dirname(userPlugin), { recursive: true })
+      await fs.writeFile(userPlugin, "export default { id: 'user-native' }\n")
+      const configPath = path.join(openCodeRoot, "opencode.json")
+      const config = readJson(configPath)
+      config.plugins = ["/fixture/user-native-package"]
+      await fs.writeFile(configPath, JSON.stringify(config))
+
       // Re-run conversion against the same roots to exercise managed replacement.
       // A generated runtime asset must not disappear after the first conversion.
       await Promise.all(IMPLEMENTED_TARGETS.map((target) => runConvert(pluginName, target, outputRoot, fakeHome)))
+      expect(readFileSync(userPlugin, "utf8")).toBe("export default { id: 'user-native' }\n")
+      expect(readJson(configPath).plugins).toEqual(["/fixture/user-native-package"])
 
       // Sandbox safety: with explicit output flags, no target may fall back to
       // a home-relative default (the redirected HOME would catch it).
@@ -345,6 +356,11 @@ for (const pluginName of PLUGIN_NAMES) {
         listFileBasenames(path.join(opencodeRoot, "plugins"), ".js"),
         "converted output must not claim the native package's routed-task adapter",
       ).not.toContain("ce-routing-adapter")
+      for (const nativeOnly of ["compound-engineering.js", "ce-routing-adapter.js", "ce-routing-adapter-v2.js", "ce-retirement-v2.js", "ce-routing-host.py"]) {
+        expect(existsSync(path.join(opencodeRoot, "plugins", nativeOnly)), `converted output includes native-only ${nativeOnly}`).toBe(false)
+      }
+      expect(readJson(path.join(opencodeRoot, "skills/ce-work/references/ce-routing-protocol.json")).opencode_converted_bundle)
+        .toEqual({ config_family: "v1", native_adapter: false, native_v2_mapping: false })
       expect(readFileSync(path.join(opencodeRoot, "skills", "ce-work", "references", "execution-routing.md"), "utf8"))
         .toMatch(/If `ce_task` is absent, every configured OpenCode candidate is unavailable before prompt egress/i)
 

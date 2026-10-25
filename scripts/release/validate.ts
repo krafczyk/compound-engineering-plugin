@@ -42,11 +42,12 @@ const releasePleaseConfig = await readJson<{ packages: Record<string, unknown> }
 const manifest = await readJson<ReleasePleaseManifest>(
   path.join(process.cwd(), ...MANIFEST_RELATIVE_PATH.split("/")),
 )
-const [component, packageJson, pluginManifest, routingProtocol] = await Promise.all([
+const [component, packageJson, pluginManifest, routingProtocol, nestedPackage] = await Promise.all([
   readJson<ComponentMetadata>(path.join(process.cwd(), "component.json")),
   readJson<{ version?: unknown; dependencies?: Record<string, unknown> }>(path.join(process.cwd(), "package.json")),
   readJson<{ version?: unknown }>(path.join(process.cwd(), ".claude-plugin", "plugin.json")),
-  readJson<{ opencode_tested_sdk_version?: unknown }>(path.join(process.cwd(), "scripts", "routing", "protocol-schema.json")),
+  readJson<{ opencode_tested_sdk_version?: unknown; opencode_native_v2?: { tested_host_version?: unknown } }>(path.join(process.cwd(), "scripts", "routing", "protocol-schema.json")),
+  readJson<{ dependencies?: Record<string, unknown> }>(path.join(process.cwd(), ".opencode", "package.json")),
 ])
 const configErrors = validateReleasePleaseConfig(releasePleaseConfig, readReleasedManifest())
 const componentErrors: string[] = []
@@ -71,9 +72,25 @@ if (!Array.isArray(component.relationships) || component.relationships.length > 
   ) {
     componentErrors.push("component.json tested-opencode-sdk must match the routing SDK baseline with literal suffix policy.")
   }
+  const native = component.relationships.find((item: any) => item?.id === "tested-opencode-native-v2")
+  if (
+    !native
+    || native.type !== "tested-with"
+    || native.target_component !== "opencode"
+    || native.contract?.kind !== "tested-baseline"
+    || typeof routingProtocol.opencode_native_v2?.tested_host_version !== "string"
+    || native.contract?.version !== routingProtocol.opencode_native_v2.tested_host_version
+    || native.contract?.suffix_policy !== "literal"
+  ) {
+    componentErrors.push("component.json tested-opencode-native-v2 must match the native host baseline with literal suffix policy; it is not an SDK pin or capability attestation.")
+  }
   if (component.relationships.some((item) => Buffer.byteLength(JSON.stringify(item), "utf8") > 768)) {
     componentErrors.push("component.json relationships must each encode to at most 768 bytes.")
   }
+}
+if ([packageJson, nestedPackage].some((manifest) =>
+  ["@opencode-ai/plugin", "@opencode-ai/sdk"].some((name) => manifest.dependencies?.[name] !== routingProtocol.opencode_tested_sdk_version))) {
+  componentErrors.push("OpenCode legacy dependency pins must match the routing SDK baseline in both package roots.")
 }
 if (JSON.stringify(component.identity_profile) !== JSON.stringify(COMPONENT_IDENTITY_PROFILE)) {
   componentErrors.push("component.json identity_profile must exactly match compound-engineering-plugin-v1.")

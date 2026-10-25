@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readFile, writeFile } from "fs/promises"
+import { copyFile, mkdtemp, mkdir, readFile, writeFile } from "fs/promises"
 import os from "os"
 import path from "path"
 import { afterEach, describe, expect, test } from "bun:test"
@@ -189,6 +189,29 @@ async function makeFixtureRoot(): Promise<string> {
 }
 
 describe("release metadata", () => {
+  test("release validation rejects native host baseline drift and mixed legacy dependency pins", async () => {
+    const root = await makeFixtureRoot()
+    const repo = path.join(import.meta.dir, "..")
+    for (const relative of ["component.json", "package.json", ".opencode/package.json", "scripts/routing/protocol-schema.json",
+      ".github/release-please-config.json", ".github/.release-please-manifest.json"]) {
+      await mkdir(path.dirname(path.join(root, relative)), { recursive: true })
+      await copyFile(path.join(repo, relative), path.join(root, relative))
+    }
+    const component = JSON.parse(await readFile(path.join(root, "component.json"), "utf8"))
+    component.relationships = component.relationships.filter((item: { id: string }) => item.id !== "tested-opencode-native-v2")
+    await writeFile(path.join(root, "component.json"), JSON.stringify(component))
+    const nested = JSON.parse(await readFile(path.join(root, ".opencode/package.json"), "utf8"))
+    nested.dependencies["@opencode-ai/plugin"] = "2.0.26"
+    await writeFile(path.join(root, ".opencode/package.json"), JSON.stringify(nested))
+    const proc = Bun.spawn([process.execPath, path.join(repo, "scripts/release/validate.ts")], {
+      cwd: root, stdout: "pipe", stderr: "pipe",
+    })
+    const [code, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()])
+    expect(code).toBe(1)
+    expect(stderr).toContain("tested-opencode-native-v2 must match the native host baseline")
+    expect(stderr).toContain("OpenCode legacy dependency pins must match the routing SDK baseline in both package roots")
+  })
+
   test("keeps component metadata version release-owned and in root parity", async () => {
     const root = path.join(import.meta.dir, "..")
     const [component, packageJson, claudeManifest, config] = await Promise.all([

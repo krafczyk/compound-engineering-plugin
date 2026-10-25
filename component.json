@@ -12,6 +12,16 @@
         "version": "1.18.9",
         "suffix_policy": "literal"
       }
+    },
+    {
+      "id": "tested-opencode-native-v2",
+      "type": "tested-with",
+      "target_component": "opencode",
+      "contract": {
+        "kind": "tested-baseline",
+        "version": "2.0.26-mkchad.0",
+        "suffix_policy": "literal"
+      }
     }
   ],
   "identity_profile": {

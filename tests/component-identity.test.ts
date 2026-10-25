@@ -197,8 +197,15 @@ describe("compound-engineering-plugin-v1 identity", () => {
     const component = JSON.parse(await readFile(path.join(import.meta.dir, "..", "component.json"), "utf8"))
     expect(component.schema).toBe(1)
     expect(component.component_id).toBe("compound-engineering")
-    expect(component.relationships).toHaveLength(1)
-    expect(Buffer.byteLength(JSON.stringify(component.relationships[0]))).toBeLessThanOrEqual(768)
+    expect(component.relationships).toEqual([
+      { id: "tested-opencode-sdk", type: "tested-with", target_component: "opencode",
+        contract: { kind: "tested-baseline", version: "1.18.9", suffix_policy: "literal" } },
+      { id: "tested-opencode-native-v2", type: "tested-with", target_component: "opencode",
+        contract: { kind: "tested-baseline", version: "2.0.26-mkchad.0", suffix_policy: "literal" } },
+    ])
+    for (const relationship of component.relationships) {
+      expect(Buffer.byteLength(JSON.stringify(relationship))).toBeLessThanOrEqual(768)
+    }
     expect(component.identity_profile).toEqual(COMPONENT_IDENTITY_PROFILE)
   })
 

@@ -5,7 +5,7 @@
   "native_host_wrapper": {
     "entrypoint": ".opencode/plugins/ce-routing-host.py",
     "operation": "opencode_host",
-    "actions": ["resolve_batch", "finalize_attempt"],
+    "actions": ["resolve_batch", "finalize_attempt", "v2_delivery_intent"],
     "public_cli_exposed": false,
     "snapshot_publicly_reusable": false
   },
@@ -27,6 +27,27 @@
   "opencode_tested_sdk_version": "1.18.9",
   "opencode_capability_preflight": ["session.get", "app.agents", "config.get", "model.list", "session.create", "session.prompt", "session.abort", "session.status"],
   "opencode_prompt_reference_capability": "native-resolvePromptParts-not-public-in-sdk-1.18.9",
+  "opencode_native_v2": {
+    "entrypoint": "setup",
+    "tested_host_version": "2.0.26-mkchad.0",
+    "sdk_dependency": false,
+    "native_subagent": "subagent",
+    "permission": "subagent",
+    "direct_tools": ["ce_task_prepare", "ce_task"],
+    "required_capability_flags": ["mkchad.subagentPermissions", "mkchad.subagentScratch"],
+    "required_methods": ["skill.transform", "command.transform", "command.list", "tool.transform", "mkchad.projectText", "mkchad.environment", "mkchad.delivery", "mkchad.trackSubagent", "mkchad.observeSubagent", "mkchad.reconcileSubagent", "mkchad.retireSubagent", "storage.get", "storage.set", "storage.remove", "storage.scan", "event.subscribe"],
+    "replay_requirements": ["CommandEditor.has", "subagent.execute"],
+    "preparation_methods": ["session.get", "agent.list", "model.list"],
+    "intent_authority": "accepted-delivered-direct-bearing-batch",
+    "serving_authority": "exact-settled-job-drain-completed-assistant",
+    "settlement": "exact-native-execution-and-resource-settlement",
+    "cleanup_protocol": "ce-native-cleanup/v1"
+  },
+  "opencode_converted_bundle": {
+    "config_family": "v1",
+    "native_adapter": false,
+    "native_v2_mapping": false
+  },
   "adapter_outcomes": ["ok", "unavailable", "failed"],
   "task_binding_fields": {
     "profile": ["profile", "policy"],

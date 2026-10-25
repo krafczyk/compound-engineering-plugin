@@ -95,6 +95,32 @@ describe("routing runtime asset parity", () => {
     expect(protocol.opencode_tested_sdk_version).toBe(packageJson.dependencies["@opencode-ai/sdk"])
   })
 
+  test("separates native v2 host qualification from preserved v1 dependencies and converted output", async () => {
+    const [component, protocol, rootPackage, nestedPackage] = await Promise.all([
+      readFile(path.join(repoRoot, "component.json"), "utf8").then(JSON.parse),
+      readFile(path.join(routingRoot, "protocol-schema.json"), "utf8").then(JSON.parse),
+      readFile(path.join(repoRoot, "package.json"), "utf8").then(JSON.parse),
+      readFile(path.join(repoRoot, ".opencode/package.json"), "utf8").then(JSON.parse),
+    ])
+    expect(component.relationships.find((item: { id: string }) => item.id === "tested-opencode-native-v2")).toEqual({
+      id: "tested-opencode-native-v2",
+      type: "tested-with",
+      target_component: "opencode",
+      contract: { kind: "tested-baseline", version: protocol.opencode_native_v2.tested_host_version, suffix_policy: "literal" },
+    })
+    expect(protocol.opencode_native_v2).toMatchObject({
+      entrypoint: "setup", tested_host_version: "2.0.26-mkchad.0", sdk_dependency: false,
+      native_subagent: "subagent", permission: "subagent",
+      required_capability_flags: ["mkchad.subagentPermissions", "mkchad.subagentScratch"],
+      cleanup_protocol: "ce-native-cleanup/v1",
+    })
+    expect(protocol.opencode_converted_bundle).toEqual({ config_family: "v1", native_adapter: false, native_v2_mapping: false })
+    for (const manifest of [rootPackage, nestedPackage]) {
+      expect(manifest.dependencies["@opencode-ai/sdk"]).toBe(protocol.opencode_tested_sdk_version)
+      expect(manifest.dependencies["@opencode-ai/plugin"]).toBe(protocol.opencode_tested_sdk_version)
+    }
+  })
+
   test("every catalog-derived consumer has all canonical bytes", async () => {
     await Promise.all((await consumers()).map(async (consumer) => {
       await access(path.join(skillsRoot, consumer, "SKILL.md"))
