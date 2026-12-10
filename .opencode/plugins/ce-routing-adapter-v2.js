@@ -352,7 +352,7 @@ function selectorFor(candidate, native) {
  * @param {object} preparation Delivered-authority prepare/claim owner.
  * @param {object} [options] Canonical resolver and bounded settlement polling options.
  * @param {Function} [options.resolver] Fixed private canonical resolver override.
- * @param {number} [options.settlementChecks=40] Maximum read-only ownership polls.
+ * @param {number} [options.settlementChecks=40] Maximum read-only polls of unknown ownership or non-running work awaiting resource closure. Running native work does not consume this budget.
  * @param {number} [options.settlementPollMs=50] Interval between ownership polls.
  * @returns {object} wrap(nativeExecutor), reconcile(requestID), dispose(), and a
  * cleanup-only retirement owner. Reconcile reads exact native facts and may persist
@@ -411,11 +411,15 @@ export function createOpenCodeV2Execution(ctx, preparation, options = {}) {
     await retirement.observe(attempt, value)
     return value
   }
-  async function settlement(attempt) {
-    for (let index = 0; index < checks; index++) {
+  async function settlement(attempt, context) {
+    for (let index = 0; index < checks;) {
+      active(context)
       const value = await observe(attempt)
+      active(context)
       if (value.state === "settled") return value
-      if (index + 1 < checks) await new Promise((resolve) => setTimeout(resolve, interval))
+      // The native leaf returns admission, not completion. Its running lifetime is not the cleanup grace period.
+      if (value.state !== "unsettled" || value.info?.status !== "running") index++
+      if (index < checks) await new Promise((resolve) => setTimeout(resolve, interval))
     }
     throw inFlight(attempt, "CE_V2_EXECUTION_UNSETTLED", "exact native resource settlement unavailable; retain ownership and use explicit read-only recovery")
   }
@@ -521,7 +525,7 @@ export function createOpenCodeV2Execution(ctx, preparation, options = {}) {
                 correlation: attempt.correlation, ...(attempt.nativeResult?.output?.sessionID ? { sessionID: attempt.nativeResult.output.sessionID } : {}) })
             }
             let facts
-            try { facts = await settlement(attempt) } catch (error) {
+            try { facts = await settlement(attempt, context) } catch (error) {
               if (attempt.nativeError) {
                 Object.assign(attempt.nativeError, { inFlight: true, recovery: { requestID } })
                 throw attempt.nativeError

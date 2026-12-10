@@ -65,7 +65,7 @@ function fixture(binding: unknown = route()) {
           await state.beforeReturn(receipt)
           state.returned = true
           if (state.error) throw state.error
-          return { output: { sessionID: reference.childSessionID, status: "completed", output: "MODEL_AUTHORED_OUTPUT_MUST_NOT_REPLACE_OWNER" },
+          return { output: { sessionID: reference.childSessionID, status: state.nativeStatus ?? "completed", output: "MODEL_AUTHORED_OUTPUT_MUST_NOT_REPLACE_OWNER" },
             content: "MODEL_AUTHORED_OUTPUT_MUST_NOT_REPLACE_OWNER", metadata: { provider_actual: "forged-provider" } }
         }
       },
@@ -218,6 +218,70 @@ test("provider completion and native return before held finalizers cannot publis
   try {
     await expect(h.execute((await h.prepare()).handle)).rejects.toThrow("CE_V2_EXECUTION_UNSETTLED")
     expect(h.state.returned).toBe(true)
+    expect(h.resolutions.filter((request) => request.action === "finalize_attempt")).toEqual([])
+  } finally { await registration.dispose() }
+})
+
+test("background admission waits for running native work beyond the resource-settlement budget", async () => {
+  const h = fixture(), registration = await h.setup()
+  h.state.status = "running"
+  h.state.settlement = "unsettled"
+  h.state.nativeStatus = "backgrounded"
+  h.state.afterObservation = (value: any) => {
+    if (h.state.observations <= 5) {
+      expect(h.resolutions.filter((request) => request.action === "finalize_attempt")).toEqual([])
+      return value
+    }
+    const completed = h.owned.get(value.reference.requestID)
+    completed.state = "settled"
+    completed.info.status = "completed"
+    completed.scratch.environment = "released"
+    return structuredClone(completed)
+  }
+  try {
+    const result = await h.execute((await h.prepare()).handle)
+    expect(result.content).toBe("native worker output")
+    expect(h.calls).toHaveLength(1)
+    expect(h.state.observations).toBeGreaterThan(5)
+    expect(h.resolutions.filter((request) => request.action === "finalize_attempt")).toHaveLength(1)
+  } finally { await registration.dispose() }
+})
+
+test.each(["cancel", "unload"])("%s stops waiting after background admission without granting settlement", async (stop) => {
+  const h = fixture(), registration = await h.setup(), controller = new AbortController()
+  h.context.signal = controller.signal
+  h.state.status = "running"
+  h.state.settlement = "unsettled"
+  h.state.nativeStatus = "backgrounded"
+  h.state.afterObservation = async (value: any) => {
+    if (stop === "cancel") controller.abort()
+    else await registration.dispose()
+    return value
+  }
+  try {
+    await expect(h.execute((await h.prepare()).handle)).rejects.toThrow(stop === "cancel" ? "CE_V2_CANCELLED" : "CE_V2_UNLOADED")
+    expect(h.calls).toHaveLength(1)
+    expect(h.owned.size).toBe(1)
+    expect(h.resolutions.filter((request) => request.action === "finalize_attempt")).toEqual([])
+  } finally { await registration.dispose() }
+})
+
+test.each(["unknown", "completed"])("running work does not remove the bounded %s ownership grace period", async (state) => {
+  const h = fixture(), registration = await h.setup()
+  h.state.status = "running"
+  h.state.settlement = "unsettled"
+  h.state.nativeStatus = "backgrounded"
+  h.state.afterObservation = (value: any) => {
+    if (h.state.observations <= 5) return value
+    if (state === "unknown") return { state: "unknown" }
+    value.info.status = "completed"
+    return value
+  }
+  try {
+    await expect(h.execute((await h.prepare()).handle)).rejects.toThrow("CE_V2_EXECUTION_UNSETTLED")
+    expect(h.state.observations).toBe(8)
+    expect(h.calls).toHaveLength(1)
+    expect(h.owned.size).toBe(1)
     expect(h.resolutions.filter((request) => request.action === "finalize_attempt")).toEqual([])
   } finally { await registration.dispose() }
 })

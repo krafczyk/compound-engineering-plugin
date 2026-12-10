@@ -77,6 +77,12 @@ hook names, a generated asset, model text or stored history.
   `subagent`, not v1 `task` or `experimental.primary_tools`. Frozen installed/enabled
   model catalogs qualify model/advertised variant selectors; omission prefers the
   general model, then parent. A candidate `route` selector is unsupported.
+- **Execution waiting:** The native `subagent` leaf returns after background
+  admission, not after its child finishes. CE keeps waiting while exact retained
+  native facts report `running`; cancellation or plugin unload stops that wait
+  without granting settlement or starting another worker. Normal child execution
+  does not spend the short resource-closure grace period. Unknown ownership or
+  non-running work still has the bounded settlement check budget.
 - **Settlement/serving:** Exact parent/input/tool/child/execution generations and
   resource closure are required, not provider completion, background return or abort
   acknowledgment. Only the exact settled Job/drain's completed non-error assistant
